@@ -70,11 +70,106 @@ function createPlayer() {
     return player;
 }
 
+// Function to create a simple low-poly farmhouse
+function createFarmhouse() {
+  const house = new THREE.Group();
+
+  // Base of the house
+  const baseGeometry = new THREE.BoxGeometry(0.8, 0.6, 1);
+  const baseMaterial = new THREE.MeshStandardMaterial({ color: '#D2B48C' }); // Tan
+  const base = new THREE.Mesh(baseGeometry, baseMaterial);
+  base.position.y = 0.3;
+  house.add(base);
+
+  // Roof
+  const roofGeometry = new THREE.ConeGeometry(0.7, 0.4, 4);
+  const roofMaterial = new THREE.MeshStandardMaterial({ color: '#A52A2A' }); // Brown
+  const roof = new THREE.Mesh(roofGeometry, roofMaterial);
+  roof.position.y = 0.8;
+  roof.rotation.y = Math.PI / 4;
+  house.add(roof);
+
+  // Scale down the whole house
+  house.scale.set(0.7, 0.7, 0.7);
+
+  return house;
+}
+
+// Function to create a simple low-poly well
+function createWell() {
+  const well = new THREE.Group();
+
+  // Base of the well
+  const baseGeometry = new THREE.CylinderGeometry(0.3, 0.3, 0.4, 8);
+  const baseMaterial = new THREE.MeshStandardMaterial({ color: '#A9A9A9' }); // DarkGray
+  const base = new THREE.Mesh(baseGeometry, baseMaterial);
+  base.position.y = 0.2;
+  well.add(base);
+
+  // Roof supports
+  const postGeometry = new THREE.CylinderGeometry(0.05, 0.05, 0.6);
+  const postMaterial = new THREE.MeshStandardMaterial({ color: '#8B4513' }); // SaddleBrown
+  const post1 = new THREE.Mesh(postGeometry, postMaterial);
+  post1.position.set(0.2, 0.5, 0);
+  well.add(post1);
+
+  const post2 = post1.clone();
+  post2.position.set(-0.2, 0.5, 0);
+  well.add(post2);
+
+  // Roof
+  const roofGeometry = new THREE.ConeGeometry(0.35, 0.3, 4);
+  const roofMaterial = new THREE.MeshStandardMaterial({ color: '#A52A2A' }); // Brown
+  const roof = new THREE.Mesh(roofGeometry, roofMaterial);
+  roof.position.y = 0.95;
+  roof.rotation.y = Math.PI / 4;
+  well.add(roof);
+
+  // Scale down
+  well.scale.set(0.6, 0.6, 0.6);
+
+  return well;
+}
+
+// Function to create a simple low-poly fence segment
+function createFence() {
+  const fence = new THREE.Group();
+
+  // Posts
+  const postGeometry = new THREE.BoxGeometry(0.1, 0.4, 0.1);
+  const postMaterial = new THREE.MeshStandardMaterial({ color: '#8B4513' }); // SaddleBrown
+  const post1 = new THREE.Mesh(postGeometry, postMaterial);
+  post1.position.set(-0.4, 0.2, 0);
+  fence.add(post1);
+
+  const post2 = post1.clone();
+  post2.position.set(0.4, 0.2, 0);
+  fence.add(post2);
+
+  // Rails
+  const railGeometry = new THREE.BoxGeometry(0.9, 0.08, 0.08);
+  const rail1 = new THREE.Mesh(railGeometry, postMaterial);
+  rail1.position.set(0, 0.3, 0);
+  fence.add(rail1);
+
+  const rail2 = rail1.clone();
+  rail2.position.set(0, 0.1, 0);
+  fence.add(rail2);
+
+  // Scale down
+  fence.scale.set(0.8, 0.8, 0.8);
+
+  return fence;
+}
+
 // Asset Registry
 export const assetRegistry: { [key:string]: () => THREE.Object3D } = {
     tree: createTree,
     rock: createRock,
     player: createPlayer,
+    farmhouse: createFarmhouse,
+    well: createWell,
+    fence: createFence,
 };
 
 export function createAsset(name: string): THREE.Object3D | null {

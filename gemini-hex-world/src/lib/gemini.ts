@@ -1,17 +1,11 @@
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import { TileData, Hex } from "./grid";
 
-const apiKey = process.env.NEXT_PUBLIC_GEMINI_API_KEY;
-
-if (!apiKey) {
-  throw new Error("Gemini API key not found. Please set NEXT_PUBLIC_GEMINI_API_KEY in .env.local");
-}
-
-const genAI = new GoogleGenerativeAI(apiKey);
-const model = genAI.getGenerativeModel({ model: "gemini-1.5-flash" });
+// This file handles the interaction with the Google Gemini API.
 
 export interface GeneratedTileContent {
     description: string;
+    tileType: 'grass' | 'water' | 'dirt';
     objects: {
         asset: string;
         position: [number, number, number];
@@ -20,10 +14,11 @@ export interface GeneratedTileContent {
 }
 
 function buildPrompt(targetHex: Hex, surroundingTiles: TileData[], isInitial: boolean): string {
-  const availableAssets = ["tree", "rock"]; // We'll expand this later
+  const availableAssets = ["tree", "rock", "farmhouse", "well", "fence"];
+  const availableTileTypes = ["grass", "water", "dirt"];
 
   const surroundingDescriptions = surroundingTiles.map(tile =>
-    `- Tile at (${tile.hex.q}, ${tile.hex.r}) contains: ${tile.content.length > 0 ? tile.content.map(c => c.asset).join(', ') : 'nothing'}.`
+    `- Tile at (${tile.hex.q}, ${tile.hex.r}) is of type "${tile.tileType}" and contains: ${tile.content.length > 0 ? tile.content.map(c => c.asset).join(', ') : 'nothing'}.`
   ).join('\n');
 
   const themeInstruction = isInitial
@@ -37,11 +32,15 @@ function buildPrompt(targetHex: Hex, surroundingTiles: TileData[], isInitial: bo
     Your task is to generate the content for this new tile.
 
     ${themeInstruction}
-    The available assets you can use are: ${availableAssets.join(", ")}.
+    The available tile types are: ${availableTileTypes.join(", ")}.
+    The available assets you can place on the tiles are: ${availableAssets.join(", ")}.
+
+    Please try to make the new tile cohesive with its surroundings. For example, a 'water' tile is more likely to be next to another 'water' or 'grass' tile. A 'fence' might connect to a fence on an adjacent tile.
 
     Generate a JSON object describing the new tile's content. The JSON must have:
+    - A "tileType" field, which must be one of the available tile types.
     - A "description" field with a short, evocative text (max 30 words).
-    - An "objects" array. Each object in the array must have an "asset" name (from the available list), a "position" [x, y, z] array (relative to the tile center, within a range of -0.5 to 0.5 for x and z), and a "scale" number (between 0.5 and 1.5).
+    - An "objects" array, containing between 0 and 3 objects. Each object in the array must have an "asset" name (from the available list), a "position" [x, y, z] array (relative to the tile center, within a range of -0.5 to 0.5 for x and z), and a "scale" number (between 0.5 and 1.5).
 
     Here is the context of the surrounding tiles:
     ${surroundingDescriptions}
@@ -52,9 +51,23 @@ function buildPrompt(targetHex: Hex, surroundingTiles: TileData[], isInitial: bo
 }
 
 export async function generateTileContent(targetHex: Hex, surroundingTiles: TileData[], isInitial: boolean = false): Promise<GeneratedTileContent | null> {
-  const prompt = buildPrompt(targetHex, surroundingTiles, isInitial);
+  const apiKey = process.env.NEXT_PUBLIC_GEMINI_API_KEY;
+
+  if (!apiKey) {
+    console.error("Gemini API key not found. Returning fallback content. Please set NEXT_PUBLIC_GEMINI_API_KEY in .env.local");
+    // Fallback to a simple empty tile with a rock
+    return {
+        description: "A patch of barren ground where a key should be.",
+        tileType: "dirt",
+        objects: [{ asset: 'rock', position: [0,0,0], scale: 1}]
+    };
+  }
 
   try {
+    const genAI = new GoogleGenerativeAI(apiKey);
+    const model = genAI.getGenerativeModel({ model: "gemini-1.5-flash" });
+    const prompt = buildPrompt(targetHex, surroundingTiles, isInitial);
+
     const result = await model.generateContent(prompt);
     const response = await result.response;
     const text = response.text();
@@ -69,6 +82,7 @@ export async function generateTileContent(targetHex: Hex, surroundingTiles: Tile
     // Fallback to a simple empty tile with a rock
     return {
         description: "A patch of barren ground.",
+        tileType: "dirt",
         objects: [{ asset: 'rock', position: [0,0,0], scale: 1}]
     };
   }

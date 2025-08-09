@@ -1,8 +1,10 @@
 'use client';
 
+export const dynamic = 'force-dynamic';
+
 import { Canvas, useFrame } from '@react-three/fiber';
 import { OrthographicCamera } from '@react-three/drei';
-import { useMemo, useState, useEffect, useRef } from 'react';
+import { useMemo, useState, useEffect, useRef, useCallback } from 'react';
 import * as THREE from 'three';
 import { createAsset } from '@/lib/assets';
 
@@ -25,17 +27,39 @@ function Asset({ name, position = [0,0,0], scale = 1 }: { name: string, position
   return <primitive object={asset} />;
 }
 
-function Hexagon({ tile, isVisible }: { tile: TileData, isVisible: boolean }) {
+function Hexagon({ tile, isVisible, isDiscovered }: { tile: TileData, isVisible: boolean, isDiscovered: boolean }) {
   const position = useMemo(() => hexToWorld(tile.hex), [tile.hex]);
-  const color = isVisible ? "limegreen" : "#333"; // Dark grey for fog
+
+  const materialProps = useMemo(() => {
+    let color;
+    switch (tile.tileType) {
+      case 'water': color = '#4682B4'; break;
+      case 'dirt':  color = '#A0522D'; break;
+      case 'grass':
+      default:      color = '#2E8B57'; break;
+    }
+
+    if (isVisible) {
+      return { color, opacity: tile.tileType === 'water' ? 0.8 : 1, transparent: tile.tileType === 'water' };
+    }
+    if (isDiscovered) {
+      // Dim the color for discovered but not visible tiles
+      const dimmedColor = new THREE.Color(color).multiplyScalar(0.5);
+      return { color: dimmedColor, opacity: 1, transparent: false };
+    }
+    return { color: "#333", opacity: 1, transparent: false }; // Should not be reached if logic is correct
+  }, [isVisible, isDiscovered, tile.tileType]);
+
+  // Only show assets if the tile is currently visible
+  const showAssets = isVisible;
 
   return (
     <group position={position}>
       <mesh rotation={[-Math.PI / 2, 0, 0]}>
         <cylinderGeometry args={[1, 1, 0.2, 6]} />
-        <meshStandardMaterial color={color} />
+        <meshStandardMaterial {...materialProps} />
       </mesh>
-      {isVisible && tile.content?.map((item, index) => (
+      {showAssets && tile.content?.map((item, index) => (
         <Asset key={index} name={item.asset} position={item.position} scale={1} />
       ))}
     </group>
@@ -80,9 +104,17 @@ function Game() {
   const [playerPos, setPlayerPos] = useState<Hex>({ q: 0, r: 0 });
   // State to track which tiles are currently being generated to prevent duplicate API calls.
   const [loadingTiles, setLoadingTiles] = useState<Set<string>>(new Set());
+  // State to track all hexes that have ever been made visible.
+  const [discoveredHexes, setDiscoveredHexes] = useState<Set<string>>(() => {
+    const initial = new Set<string>();
+    const startHex = { q: 0, r: 0 };
+    initial.add(`${startHex.q},${startHex.r}`);
+    hex_neighbors(startHex).forEach(n => initial.add(`${n.q},${n.r}`));
+    return initial;
+  });
 
   // Generates content for a single tile via the Gemini API and updates the grid state.
-  const generateAndSetTile = async (hex: Hex, isInitial: boolean = false) => {
+  const generateAndSetTile = useCallback(async (hex: Hex, isInitial: boolean = false) => {
     const key = `${hex.q},${hex.r}`;
     if (grid.hasTile(hex) || loadingTiles.has(key)) {
       return;
@@ -101,7 +133,7 @@ function Game() {
       const newGrid = new Grid();
       newGrid.tiles = new Map(prevGrid.tiles);
       if (content) {
-        newGrid.addTile({ hex, content: content.objects });
+        newGrid.addTile({ hex, tileType: content.tileType, content: content.objects });
       }
       return newGrid;
     });
@@ -111,7 +143,7 @@ function Game() {
       newSet.delete(key);
       return newSet;
     });
-  };
+  }, [grid, loadingTiles]);
 
   // Effect for the initial world generation. Runs only once on mount.
   useEffect(() => {
@@ -120,20 +152,34 @@ function Game() {
     initialTiles.forEach(hex => {
       generateAndSetTile(hex, true);
     });
-  }, []);
+  }, [generateAndSetTile]);
 
   // Effect to handle player keyboard input for movement and trigger tile generation.
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // QWEASD keys are mapped to the 6 hex directions.
+      // QWEASD and Arrow Keys are mapped to the 6 hex directions.
       const keyMap: { [key: string]: number } = {
+        // QWEASD controls
         'q': 4, 'w': 5, 'e': 0,
         'a': 3, 's': 2, 'd': 1,
+        // Arrow key controls
+        'ArrowUp': 1,    // Top-Right
+        'ArrowDown': 4,  // Bottom-Left
+        'ArrowLeft': 3,  // Left
+        'ArrowRight': 0, // Right
       };
       if (e.key in keyMap) {
         const direction = keyMap[e.key];
         const newPos = hex_neighbor(playerPos, direction);
         setPlayerPos(newPos);
+
+        // Update discovered hexes with the new visible area
+        setDiscoveredHexes(prev => {
+          const newSet = new Set(prev);
+          newSet.add(`${newPos.q},${newPos.r}`);
+          hex_neighbors(newPos).forEach(n => newSet.add(`${n.q},${n.r}`));
+          return newSet;
+        });
 
         // Generate the new tile the player moved to
         generateAndSetTile(newPos);
@@ -144,7 +190,7 @@ function Game() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [playerPos, grid, loadingTiles]);
+  }, [playerPos, grid, loadingTiles, generateAndSetTile]);
 
   const worldPlayerPos = useMemo(() => hexToWorld(playerPos), [playerPos]);
 
@@ -165,13 +211,19 @@ function Game() {
       <ambientLight intensity={0.6} />
       <directionalLight position={[10, 15, 5]} intensity={1.5} />
 
-      {[...grid.tiles.values()].map((tile) => (
-        <Hexagon
-          key={`${tile.hex.q}-${tile.hex.r}`}
-          tile={tile}
-          isVisible={visibleHexes.has(`${tile.hex.q},${tile.hex.r}`)}
-        />
-      ))}
+      {[...grid.tiles.values()]
+        .filter(tile => discoveredHexes.has(`${tile.hex.q},${tile.hex.r}`))
+        .map((tile) => {
+          const key = `${tile.hex.q},${tile.hex.r}`;
+          return (
+            <Hexagon
+              key={key}
+              tile={tile}
+              isVisible={visibleHexes.has(key)}
+              isDiscovered={true} // We already filtered for discovered tiles
+            />
+          );
+      })}
 
       <Player position={worldPlayerPos} />
     </>

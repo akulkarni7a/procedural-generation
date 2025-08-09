@@ -7,6 +7,7 @@ export interface Hex {
 // Data for a tile on the grid, will be expanded later
 export interface TileData {
     hex: Hex;
+    tileType: 'grass' | 'water' | 'dirt';
     content: { asset: string, position: [number, number, number] }[];
 }
 
