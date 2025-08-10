@@ -25,17 +25,35 @@ function Asset({ name, position = [0,0,0], scale = 1 }: { name: string, position
   return <primitive object={asset} />;
 }
 
-function Hexagon({ tile, isVisible }: { tile: TileData, isVisible: boolean }) {
+function Hexagon({ tile, isVisible, isLoading }: { tile: TileData, isVisible: boolean, isLoading: boolean }) {
   const position = useMemo(() => hexToWorld(tile.hex), [tile.hex]);
-  const color = isVisible ? "limegreen" : "#333"; // Dark grey for fog
+  const meshRef = useRef<THREE.Mesh>(null);
+
+  const visibleColor = useMemo(() => new THREE.Color("#A8B8A0"), []);
+  const fogColor = useMemo(() => new THREE.Color("#333"), []);
+  const loadingColor1 = useMemo(() => new THREE.Color("#444"), []);
+  const loadingColor2 = useMemo(() => new THREE.Color("#555"), []);
+
+  useFrame(({ clock }) => {
+    if (meshRef.current) {
+      const material = meshRef.current.material as THREE.MeshStandardMaterial;
+      if (isLoading) {
+        // Pulse color when loading
+        const alpha = (Math.sin(clock.getElapsedTime() * 4) + 1) / 2; // Oscillates between 0 and 1
+        material.color.lerpColors(loadingColor1, loadingColor2, alpha);
+      } else {
+        material.color.set(isVisible ? visibleColor : fogColor);
+      }
+    }
+  });
 
   return (
     <group position={position}>
-      <mesh rotation={[-Math.PI / 2, 0, 0]}>
+      <mesh ref={meshRef} rotation={[-Math.PI / 2, 0, 0]}>
         <cylinderGeometry args={[1, 1, 0.2, 6]} />
-        <meshStandardMaterial color={color} />
+        <meshStandardMaterial color={fogColor} />
       </mesh>
-      {isVisible && tile.content?.map((item, index) => (
+      {isVisible && !isLoading && tile.content?.map((item, index) => (
         <Asset key={index} name={item.asset} position={item.position} scale={1} />
       ))}
     </group>
@@ -49,7 +67,7 @@ function Player({ position }: { position: [number, number, number] }) {
     useFrame(() => {
         if (playerRef.current) {
             const [x, y, z] = position;
-            playerRef.current.position.lerp(new THREE.Vector3(x, y + 0.2, z), 0.1);
+            playerRef.current.position.lerp(new THREE.Vector3(x, y + config.player.yOffset, z), config.player.lerpFactor);
         }
     });
 
@@ -60,11 +78,32 @@ function Player({ position }: { position: [number, number, number] }) {
     );
 }
 
+const config = {
+    camera: {
+        zoom: 50,
+        position: [5, 5, 5],
+        lerpFactor: 0.05,
+    },
+    lights: {
+        ambientIntensity: 0.4,
+        directionalIntensity: 1.0,
+        directionalPosition: [-10, 10, -5],
+    },
+    player: {
+        lerpFactor: 0.1,
+        yOffset: 0.2,
+    },
+    keys: {
+        'q': 4, 'w': 5, 'e': 0,
+        'a': 3, 's': 2, 'd': 1,
+    }
+};
+
 function CameraController({ target }: { target: [number, number, number] }) {
     useFrame((state) => {
         const [x, y, z] = target;
-        const idealPosition = new THREE.Vector3(x + 5, y + 5, z + 5);
-        state.camera.position.lerp(idealPosition, 0.05);
+        const idealPosition = new THREE.Vector3(x + config.camera.position[0], y + config.camera.position[1], z + config.camera.position[2]);
+        state.camera.position.lerp(idealPosition, config.camera.lerpFactor);
         state.camera.lookAt(x, y, z);
     });
     return null;
@@ -126,12 +165,8 @@ function Game() {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       // QWEASD keys are mapped to the 6 hex directions.
-      const keyMap: { [key: string]: number } = {
-        'q': 4, 'w': 5, 'e': 0,
-        'a': 3, 's': 2, 'd': 1,
-      };
-      if (e.key in keyMap) {
-        const direction = keyMap[e.key];
+      if (e.key in config.keys) {
+        const direction = config.keys[e.key as keyof typeof config.keys];
         const newPos = hex_neighbor(playerPos, direction);
         setPlayerPos(newPos);
 
@@ -159,19 +194,23 @@ function Game() {
 
   return (
     <>
-      <OrthographicCamera makeDefault zoom={50} position={[5, 5, 5]} />
+      <OrthographicCamera makeDefault zoom={config.camera.zoom} position={config.camera.position as [number, number, number]} />
       <CameraController target={worldPlayerPos} />
 
-      <ambientLight intensity={0.6} />
-      <directionalLight position={[10, 15, 5]} intensity={1.5} />
+      <ambientLight intensity={config.lights.ambientIntensity} />
+      <directionalLight position={config.lights.directionalPosition as [number, number, number]} intensity={config.lights.directionalIntensity} castShadow />
 
-      {[...grid.tiles.values()].map((tile) => (
-        <Hexagon
-          key={`${tile.hex.q}-${tile.hex.r}`}
-          tile={tile}
-          isVisible={visibleHexes.has(`${tile.hex.q},${tile.hex.r}`)}
-        />
-      ))}
+      {[...grid.tiles.values()].map((tile) => {
+        const key = `${tile.hex.q}-${tile.hex.r}`;
+        return (
+          <Hexagon
+            key={key}
+            tile={tile}
+            isVisible={visibleHexes.has(key)}
+            isLoading={loadingTiles.has(key)}
+          />
+        );
+      })}
 
       <Player position={worldPlayerPos} />
     </>
@@ -181,7 +220,7 @@ function Game() {
 
 export default function Home() {
   return (
-    <div style={{ width: '100vw', height: '100vh', background: '#87CEEB' }}>
+    <div style={{ width: '100vw', height: '100vh', background: '#2C3E50' }}>
       <Canvas>
         <Game />
       </Canvas>
